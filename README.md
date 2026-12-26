@@ -1,6 +1,6 @@
 <img src="assets/solar-system.svg" width="100%" alt="Zi Liang Woon as the sun, with languages in orbit: Python 91%, Jupyter Notebook 6%, JavaScript 1%, HTML 1%, CSS 1%">
 
-I am the sun; my languages are the planets and my projects their moons.
+I am the sun. My languages are the planets and my projects are their moons.
 
 <img src="assets/sun.svg" width="100%" alt="About Zi Liang Woon">
 
