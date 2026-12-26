@@ -12,11 +12,21 @@ from pathlib import Path
 
 # ---------- edit these ----------
 USER = "chickentenders2"
-TAGLINE = ""            # empty = written for you: "Python developer. Working on ... right now."
+TAGLINE = ""            # empty = your top language, e.g. "Python developer."
 # Up to 4 repos for the moon cards; "owner/name" for someone else's. Empty = your pinned repos, then most starred.
 FEATURED = ["macos-system-security-analysis-tool", "cm3203-phishing-nlp-one-semester-project",
             "ArsalaanAhmad/CM3202-Project", "FoodLink"]
-DESCRIPTIONS = {}       # {"FoodLink": "..."} overrides a repo's GitHub description
+# Card text, up to about 150 characters. Repos not listed here use their GitHub description.
+DESCRIPTIONS = {
+    "macos-system-security-analysis-tool":
+        "Audits a Mac's security settings, file permissions, user accounts and network services. Produces an HTML report with recommended fixes.",
+    "cm3203-phishing-nlp-one-semester-project":
+        "Compares ways to detect phishing emails, from TF-IDF baselines to DistilBERT. Tests whether larger models are worth the extra cost.",
+    "CM3202-Project":
+        "StreetStocks, a game that teaches financial literacy. Players practise paper trading and budgeting, with an AI chatbot for guidance.",
+    "FoodLink":
+        "A smart fridge assistant that cuts food waste. It scans items by camera, warns before food expires and suggests recipes to use it up.",
+}
 EXCLUDE_REPOS = []      # repos left out of the language maths
 EXCLUDE_LANGUAGES = []  # e.g. ["Jupyter Notebook"]
 # --------------------------------
@@ -125,7 +135,6 @@ def shape(u, featured=()):
         "name": u["name"] or u["login"], "location": u["location"], "company": u["company"],
         "followers": u["followers"]["totalCount"], "repos": u["repositories"]["totalCount"],
         "stars": sum(r["stargazerCount"] for r in repos), "avatar": avatar,
-        "latest": repos[0]["name"] if repos else None,
         "recent_pushes": sum((r["pushedAt"] or "") > since for r in repos),
         "languages": [[n, pct[n], colors[n]] for n in top], "moons": moons,
         "projects": [{"name": p["name"], "url": p["url"], "description": p["description"],
@@ -254,8 +263,7 @@ def plural(n, one, many):
 
 
 def about(d):
-    line = TAGLINE or (f"{d['languages'][0][0]} developer." if d["languages"] else "Developer.") \
-        + (f" Working on {d['latest']} right now." if d["latest"] else "")
+    line = TAGLINE or (f"{d['languages'][0][0]} developer." if d["languages"] else "Developer.")
     facts = [d["location"], (d["company"] or "").lstrip("@"), plural(d["followers"], "follower", "followers"),
              plural(d["repos"], "repository", "repositories"), "★ " + plural(d["stars"], "star", "stars")]
     rows = textwrap.wrap(line, 54)[:2]
@@ -268,19 +276,19 @@ def about(d):
 
 def moon(d, i, p):
     color = next((c for n, _, c in d["languages"] if n == p["language"]), p.get("color") or "#8b93b8")
-    desc = DESCRIPTIONS.get(p["name"]) or p["description"] or "A project in progress."
+    desc = DESCRIPTIONS.get(p["name"]) or p["description"] or ""
     rows = textwrap.wrap(desc, 42)
-    if len(rows) > 2:
-        rows = [rows[0], clip(rows[1] + " " + rows[2], 42)]
+    if len(rows) > 4:
+        rows = rows[:3] + [clip(rows[3] + " " + rows[4], 42)]
     body = (heading(28, 44, f"MOON {i:02d}")
             + f'<circle cx="376" cy="40" r="12" fill="{color}"/><ellipse cx="376" cy="40" rx="21" ry="5.5" fill="none" stroke="{MUTED}" stroke-width="1.3" transform="rotate(-14 376 40)"/>'
             + text(28, 84, clip(p["name"], 44), min(18, round(364 / .605 / min(44, len(p["name"])), 1)), weight=700)
             + "".join(text(28, 112 + 23 * k, r, 16, "#c3c9e2", SANS) for k, r in enumerate(rows))
-            + text(28, 176, f"★ {p['stars']}   ⑂ {p['forks']}", 15, MUTED, extra='xml:space="preserve"'))
+            + text(28, 224, f"★ {p['stars']}   ⑂ {p['forks']}", 15, MUTED, extra='xml:space="preserve"'))
     if p["language"]:
-        body += (f'<rect x="132" y="160" width="22" height="22" rx="5" fill="{color}"/>' + icon(p["language"], 143, 171, 14, ink(color))
-                 + text(163, 176, p["language"], 15, MUTED))
-    return card(420, 204, f"{p['name']}: {desc}", body, 40 + i, 18)
+        body += (f'<rect x="132" y="208" width="22" height="22" rx="5" fill="{color}"/>' + icon(p["language"], 143, 219, 14, ink(color))
+                 + text(163, 224, p["language"], 15, MUTED))
+    return card(420, 252, f"{p['name']}: {desc}".rstrip(": "), body, 40 + i, 18)
 
 
 def planets(d):
@@ -311,7 +319,7 @@ def log(d):
 def readme(d):
     def img(f, alt, width="100%"):
         return f'<img src="assets/{f}.svg" width="{width}" alt="{escape(alt)}">'
-    moons = [f'<a href="{p["url"]}">{img(f"moon-{i}", p["name"], "49%")}</a>'
+    moons = [f'<a href="{p.get("url") or f"https://github.com/{USER}/{p['name']}"}">{img(f"moon-{i}", p["name"], "49%")}</a>'
              for i, p in enumerate(d["projects"], 1)]
     rows = "\n".join('<p align="center">\n  ' + "\n  ".join(moons[i:i + 2]) + "\n</p>\n" for i in range(0, len(moons), 2))
     langs = ", ".join(f"{n} {p}%" for n, p, _ in d["languages"])
