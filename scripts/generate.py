@@ -13,7 +13,9 @@ from pathlib import Path
 # ---------- edit these ----------
 USER = "chickentenders2"
 TAGLINE = ""            # empty = written for you: "Python developer. Working on ... right now."
-FEATURED = []           # up to 4 repo names; empty = your pinned repos, then most starred
+# Up to 4 repos for the moon cards; "owner/name" for someone else's. Empty = your pinned repos, then most starred.
+FEATURED = ["macos-system-security-analysis-tool", "cm3203-phishing-nlp-one-semester-project",
+            "ArsalaanAhmad/CM3202-Project", "FoodLink"]
 DESCRIPTIONS = {}       # {"FoodLink": "..."} overrides a repo's GitHub description
 EXCLUDE_REPOS = []      # repos left out of the language maths
 EXCLUDE_LANGUAGES = []  # e.g. ["Jupyter Notebook"]
@@ -27,11 +29,12 @@ SANS = "-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif"
 GOLD, TEXT, MUTED = "#ffc95e", "#eef1fb", "#a3adcf"
 HEAT = ["#1a1c2b", "#27357f", "#3d50cc", "#7f8fff", GOLD]
 
-QUERY = """query($u:String!){user(login:$u){
+CARD = "name url description stargazerCount forkCount primaryLanguage{name color}"
+QUERY = """query($u:String!){FEATURED_REPOS user(login:$u){
  name login location company avatarUrl(size:240) followers{totalCount}
- pinnedItems(first:4,types:REPOSITORY){nodes{... on Repository{name}}}
+ pinnedItems(first:4,types:REPOSITORY){nodes{... on Repository{CARD_FIELDS}}}
  repositories(first:100,ownerAffiliations:OWNER,privacy:PUBLIC,orderBy:{field:PUSHED_AT,direction:DESC}){
-  totalCount nodes{name description isFork pushedAt stargazerCount forkCount primaryLanguage{name}
+  totalCount nodes{CARD_FIELDS isFork pushedAt
    languages(first:12,orderBy:{field:SIZE,direction:DESC}){edges{size node{name color}}}}}
  contributionsCollection{contributionCalendar{totalContributions
   weeks{contributionDays{date contributionCount contributionLevel}}}}}}"""
@@ -57,18 +60,29 @@ def streaks(days):
     return current, longest
 
 
+def build_query():
+    parts = []
+    for i, full in enumerate(FEATURED[:4]):
+        owner, name = full.split("/") if "/" in full else (USER, full)
+        parts.append(f"f{i}:repository(owner:{json.dumps(owner)},name:{json.dumps(name)}){{{CARD}}}")
+    return QUERY.replace("FEATURED_REPOS", " ".join(parts)).replace("CARD_FIELDS", CARD)
+
+
 def fetch():
     req = urllib.request.Request(
         "https://api.github.com/graphql",
-        json.dumps({"query": QUERY, "variables": {"u": USER}}).encode(),
+        json.dumps({"query": build_query(), "variables": {"u": USER}}).encode(),
         {"Authorization": "Bearer " + os.environ["GITHUB_TOKEN"], "User-Agent": USER})
     reply = json.load(urllib.request.urlopen(req, timeout=30))
-    if reply.get("errors") or not reply.get("data", {}).get("user"):
-        sys.exit(f"GitHub API error: {reply.get('errors')}")
-    return shape(reply["data"]["user"])
+    data = reply.get("data") or {}
+    if not data.get("user"):
+        sys.exit(f"GitHub API error: {reply.get('errors') or reply}")
+    if reply.get("errors"):   # e.g. a featured repo was renamed or made private: skip it, keep going
+        print("Warning:", reply["errors"])
+    return shape(data["user"], [data[f"f{i}"] for i in range(len(FEATURED[:4])) if data.get(f"f{i}")])
 
 
-def shape(u):
+def shape(u, featured=()):
     repos = [r for r in u["repositories"]["nodes"]
              if not r["isFork"] and r["name"].lower() != USER.lower()]
     sizes, colors, moons = {}, {}, {}
@@ -86,10 +100,13 @@ def shape(u):
     pct = percentages(sizes)
     top = sorted(sizes, key=sizes.get, reverse=True)[:5]
 
-    by_name = {r["name"]: r for r in repos}
-    order = FEATURED + [p["name"] for p in u["pinnedItems"]["nodes"] if p] \
-        + [r["name"] for r in sorted(repos, key=lambda r: -r["stargazerCount"])]
-    names = [n for n in dict.fromkeys(order) if n in by_name][:4]
+    candidates = list(featured) + [p for p in u["pinnedItems"]["nodes"] if p] \
+        + sorted(repos, key=lambda r: -r["stargazerCount"])
+    cards = []
+    for p in candidates:
+        if p["url"] not in [c["url"] for c in cards]:
+            cards.append(p)
+    cards = cards[:4]
 
     cal = u["contributionsCollection"]["contributionCalendar"]
     days = [(d["date"], d["contributionCount"]) for w in cal["weeks"] for d in w["contributionDays"]]
@@ -111,9 +128,10 @@ def shape(u):
         "latest": repos[0]["name"] if repos else None,
         "recent_pushes": sum((r["pushedAt"] or "") > since for r in repos),
         "languages": [[n, pct[n], colors[n]] for n in top], "moons": moons,
-        "projects": [{"name": n, "description": by_name[n]["description"],
-                      "stars": by_name[n]["stargazerCount"], "forks": by_name[n]["forkCount"],
-                      "language": (by_name[n]["primaryLanguage"] or {}).get("name")} for n in names],
+        "projects": [{"name": p["name"], "url": p["url"], "description": p["description"],
+                      "stars": p["stargazerCount"], "forks": p["forkCount"],
+                      "language": (p["primaryLanguage"] or {}).get("name"),
+                      "color": (p["primaryLanguage"] or {}).get("color")} for p in cards],
         "weeks": [[4 if best and d["contributionCount"] == best else level[d["contributionLevel"]]
                    for d in w["contributionDays"]] for w in weeks],
         "streak": current, "longest": longest, "year_total": cal["totalContributions"],
@@ -249,14 +267,14 @@ def about(d):
 
 
 def moon(d, i, p):
-    color = next((c for n, _, c in d["languages"] if n == p["language"]), "#8b93b8")
+    color = next((c for n, _, c in d["languages"] if n == p["language"]), p.get("color") or "#8b93b8")
     desc = DESCRIPTIONS.get(p["name"]) or p["description"] or "A project in progress."
     rows = textwrap.wrap(desc, 42)
     if len(rows) > 2:
         rows = [rows[0], clip(rows[1] + " " + rows[2], 42)]
     body = (heading(28, 44, f"MOON {i:02d}")
             + f'<circle cx="376" cy="40" r="12" fill="{color}"/><ellipse cx="376" cy="40" rx="21" ry="5.5" fill="none" stroke="{MUTED}" stroke-width="1.3" transform="rotate(-14 376 40)"/>'
-            + text(28, 84, clip(p["name"], 32), 18, weight=700)
+            + text(28, 84, clip(p["name"], 44), min(18, round(364 / .605 / min(44, len(p["name"])), 1)), weight=700)
             + "".join(text(28, 112 + 23 * k, r, 16, "#c3c9e2", SANS) for k, r in enumerate(rows))
             + text(28, 176, f"★ {p['stars']}   ⑂ {p['forks']}", 15, MUTED, extra='xml:space="preserve"'))
     if p["language"]:
@@ -293,7 +311,7 @@ def log(d):
 def readme(d):
     def img(f, alt, width="100%"):
         return f'<img src="assets/{f}.svg" width="{width}" alt="{escape(alt)}">'
-    moons = [f'<a href="https://github.com/{USER}/{p["name"]}">{img(f"moon-{i}", p["name"], "49%")}</a>'
+    moons = [f'<a href="{p["url"]}">{img(f"moon-{i}", p["name"], "49%")}</a>'
              for i, p in enumerate(d["projects"], 1)]
     rows = "\n".join('<p align="center">\n  ' + "\n  ".join(moons[i:i + 2]) + "\n</p>\n" for i in range(0, len(moons), 2))
     langs = ", ".join(f"{n} {p}%" for n, p, _ in d["languages"])
